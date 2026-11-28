@@ -50,3 +50,5 @@ and the grouped model list. Codex models (`Codex/OpenAI` group:
 `gpt-5.1-codex-mini`) are only valid while `backend` is `codex`; the
 catalogue lives in `api/llm_settings.go` and is easy to edit as OpenAI
 ships new models.
+
+> Maintained fork: https://github.com/neuraltan/ARTEX-CC-OpenAI-Claude
