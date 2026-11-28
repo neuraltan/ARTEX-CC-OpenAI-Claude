@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { toast } from 'sonner'
-import { FALLBACK_MODELS, getLLMSettings, getLLMStatus, updateLLMSettings, llmSettingsKey, llmStatusKey } from '../lib/api/llm'
+import { BACKEND_CLAUDE, BACKEND_CODEX, FALLBACK_MODELS, getLLMSettings, getLLMStatus, modelsForBackend, switchBackend, updateLLMSettings, llmSettingsKey, llmStatusKey } from '../lib/api/llm'
 import type { LLMSettings } from '../lib/api/llm'
 import { Button } from '../components/ui/button'
 import { Badge } from '../components/ui/badge'
@@ -100,8 +100,23 @@ export default function LlmTab() {
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings)
   const patch = (changes: Partial<LLMSettings>) => setDraft({ ...draft, ...changes })
-  const claude = status?.backends.find(b => b.id === 'claude')
-  const models = status?.models ?? FALLBACK_MODELS
+  const claude = status?.backends.find(b => b.id === BACKEND_CLAUDE)
+  const codex = status?.backends.find(b => b.id === BACKEND_CODEX)
+  const allModels = status?.models ?? FALLBACK_MODELS
+  const models = modelsForBackend(allModels, draft.backend)
+
+  const backendBadge = (b?: typeof claude) =>
+    b?.available ? (
+      <Badge variant="get" className="gap-1.5">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+        {b.version || 'Available'}
+      </Badge>
+    ) : (
+      <Badge variant="delete" className="gap-1.5">
+        <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+        {b?.error || 'Unavailable'}
+      </Badge>
+    )
 
   const modelSelect = (label: string, hint: string, value: string, onChange: (v: string) => void) => (
     <div className="space-y-1.5">
@@ -127,22 +142,19 @@ export default function LlmTab() {
           <CardDescription>AI backend for running conversations.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <RadioGroup value={draft.backend} onValueChange={v => patch({ backend: v })}>
+          <RadioGroup value={draft.backend} onValueChange={v => setDraft(switchBackend(draft, v))}>
             <div className="flex items-start gap-3">
               <RadioGroupItem value="claude" id="backend-claude" className="mt-0.5" />
               <div className="flex flex-wrap items-center gap-2">
                 <Label htmlFor="backend-claude">Claude Code CLI</Label>
-                {claude?.available ? (
-                  <Badge variant="get" className="gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    {claude.version || 'Available'}
-                  </Badge>
-                ) : (
-                  <Badge variant="delete" className="gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
-                    {claude?.error || 'Unavailable'}
-                  </Badge>
-                )}
+                {backendBadge(claude)}
+              </div>
+            </div>
+            <div className="flex items-start gap-3">
+              <RadioGroupItem value="codex" id="backend-codex" className="mt-0.5" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Label htmlFor="backend-codex">OpenAI Codex CLI</Label>
+                {backendBadge(codex)}
               </div>
             </div>
             <div className="flex items-start gap-3 opacity-70">
@@ -153,7 +165,9 @@ export default function LlmTab() {
               </div>
             </div>
           </RadioGroup>
-          <p className="text-xs text-muted-foreground">Authentication is managed by your CLI login. No API keys are stored.</p>
+          <p className="text-xs text-muted-foreground">
+            Authentication is managed by your CLI login (<code>claude</code> or <code>codex login</code>). No API keys are stored.
+          </p>
         </CardContent>
       </Card>
 
@@ -275,9 +289,11 @@ export default function LlmTab() {
             <dl className="space-y-3">
               <InfoRow label="Claude binary path" value={claude?.path} />
               <InfoRow label="Claude version" value={claude?.version} />
+              <InfoRow label="Codex binary path" value={codex?.path} />
+              <InfoRow label="Codex version" value={codex?.version} />
               <InfoRow
-                label="Backend status"
-                value={claude ? (claude.available ? 'Available' : claude.error || 'Unavailable') : undefined}
+                label="Active backend"
+                value={draft.backend === 'codex' ? 'OpenAI Codex' : 'Claude Code'}
               />
             </dl>
           </CardContent>

@@ -59,3 +59,7 @@ The components in web/src/components/ui are based on shadcn/ui
   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
+
+The OpenAI Codex subscription backend (api/codex_parser.go, api/codex_runner.go,
+api/codex_test.go and related changes) was contributed by neuraltan starting
+2026-11-28; repo: https://github.com/neuraltan/ARTEX-CC-OpenAI-Claude

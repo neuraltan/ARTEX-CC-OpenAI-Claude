@@ -41,17 +41,19 @@ type ChatRunner interface {
 }
 
 type Runner struct {
-	claudeBin string
-	mcpConfig string
-	dataDir   string
-	maxConvs  int
-	settings  func() LLMSettings
-	signer    *identity.Signer
-	store     *ChatStore
-	hub       *Hub
-	mu        sync.Mutex
-	processes map[string]*runningConv
-	afterExit func(id string)
+	claudeBin  string
+	codexBin   string
+	mcpConfig  string
+	dataDir    string
+	maxConvs   int
+	settings   func() LLMSettings
+	signer     *identity.Signer
+	store      *ChatStore
+	hub        *Hub
+	mu         sync.Mutex
+	processes  map[string]*runningConv
+	codexConvs map[string]*codexConv
+	afterExit  func(id string)
 }
 
 type runningConv struct {
@@ -94,12 +96,21 @@ func NewRunner(claudeBin, mcpConfig, dataDir string, maxConversations int) *Runn
 		maxConversations = defaultMaxConversations
 	}
 	return &Runner{
-		claudeBin: claudeBin,
-		mcpConfig: mcpConfig,
-		dataDir:   dataDir,
-		maxConvs:  maxConversations,
-		processes: make(map[string]*runningConv),
+		claudeBin:  claudeBin,
+		mcpConfig:  mcpConfig,
+		dataDir:    dataDir,
+		maxConvs:   maxConversations,
+		processes:  make(map[string]*runningConv),
+		codexConvs: make(map[string]*codexConv),
 	}
+}
+
+// SetCodexBin overrides the codex CLI binary (default "codex").
+func (r *Runner) SetCodexBin(path string) {
+	if path == "" {
+		path = codexBinFallback
+	}
+	r.codexBin = path
 }
 
 type mcpConfigFile struct {
@@ -198,13 +209,36 @@ func (r *Runner) SetIdentitySigner(s *identity.Signer) {
 }
 
 func (r *Runner) Available() bool {
-	_, err := exec.LookPath(r.claudeBin)
+	_, err := exec.LookPath(r.binPath(r.activeBackend()))
 	return err == nil
+}
+
+// activeBackend resolves the configured backend ("claude" by default).
+func (r *Runner) activeBackend() string {
+	if r.settings != nil {
+		if s := r.settings(); s.Backend != "" {
+			return s.Backend
+		}
+	}
+	return "claude"
+}
+
+func (r *Runner) binPath(backend string) string {
+	if backend == "codex" {
+		return r.codexBinPath()
+	}
+	if r.claudeBin == "" {
+		return "claude"
+	}
+	return r.claudeBin
 }
 
 func (r *Runner) Running(id string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if cc := r.codexConvs[id]; cc != nil {
+		return true
+	}
 	rc, ok := r.processes[id]
 	return ok && !rc.exited.Load()
 }
@@ -229,7 +263,7 @@ func (r *Runner) Start(ctx context.Context, id, model, agent, systemPrompt strin
 	if settings.MaxConversations > 0 {
 		maxConvs = settings.MaxConversations
 	}
-	if len(r.processes) >= maxConvs {
+	if len(r.processes)+len(r.codexConvs) >= maxConvs {
 		return ErrRunnerAtCapacity
 	}
 	conv, err := r.store.Get(id)
@@ -237,15 +271,20 @@ func (r *Runner) Start(ctx context.Context, id, model, agent, systemPrompt strin
 		return err
 	}
 
-	maxTurns := 50
-	if settings.MaxTurns > 0 {
-		maxTurns = settings.MaxTurns
-	}
 	if model == "" && agent == "" {
 		model = settings.MasterModel
 	}
 	if model == "" {
 		model = settings.DefaultModel
+	}
+	if settings.Backend == "codex" {
+		r.startCodex(ctx, id, model, systemPrompt)
+		return nil
+	}
+
+	maxTurns := 50
+	if settings.MaxTurns > 0 {
+		maxTurns = settings.MaxTurns
 	}
 	mcpConfig := r.mcpConfig
 	if r.signer != nil {
@@ -352,6 +391,10 @@ func (r *Runner) Start(ctx context.Context, id, model, agent, systemPrompt strin
 }
 
 func (r *Runner) Send(id, message string) error {
+	if r.codexEnqueue(id, message) {
+		r.setStatus(id, ChatStatusRunning)
+		return nil
+	}
 	r.mu.Lock()
 	rc := r.processes[id]
 	r.mu.Unlock()
@@ -376,6 +419,9 @@ func (r *Runner) Send(id, message string) error {
 }
 
 func (r *Runner) Stop(id string) error {
+	if err := r.stopCodex(id); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	rc := r.processes[id]
 	r.mu.Unlock()
@@ -399,6 +445,10 @@ func (r *Runner) StopAll() {
 	for id := range r.processes {
 		ids = append(ids, id)
 	}
+	codexIDs := make([]string, 0, len(r.codexConvs))
+	for id := range r.codexConvs {
+		codexIDs = append(codexIDs, id)
+	}
 	r.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, id := range ids {
@@ -406,6 +456,13 @@ func (r *Runner) StopAll() {
 		go func() {
 			defer wg.Done()
 			r.Stop(id) //nolint:errcheck
+		}()
+	}
+	for _, id := range codexIDs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.stopCodex(id) //nolint:errcheck
 		}()
 	}
 	wg.Wait()

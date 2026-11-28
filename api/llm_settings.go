@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
+	"strings"
 	"sync"
+	"time"
 )
 
 const llmSettingsPath = "settings/llm.json"
@@ -72,6 +75,42 @@ var modelCatalog = []ModelOption{
 	{ID: "claude-opus-4-6", Label: "Opus 4.6", Group: "Claude 4"},
 	{ID: "claude-sonnet-4-6", Label: "Sonnet 4.6", Group: "Claude 4"},
 	{ID: "claude-haiku-4-5", Label: "Haiku 4.5", Group: "Claude 4"},
+
+	// OpenAI models served through the Codex CLI (ChatGPT subscription).
+	// Easy to edit: keep IDs aligned with `codex` model names.
+	{ID: "gpt-5.2-codex", Label: "GPT-5.2 Codex", Group: "Codex/OpenAI"},
+	{ID: "gpt-5.1-codex-max", Label: "GPT-5.1 Codex Max", Group: "Codex/OpenAI"},
+	{ID: "gpt-5.1-codex", Label: "GPT-5.1 Codex", Group: "Codex/OpenAI"},
+	{ID: "gpt-5.1-codex-mini", Label: "GPT-5.1 Codex Mini", Group: "Codex/OpenAI"},
+}
+
+// codexModelGroup marks the catalog group reserved for the codex backend.
+const codexModelGroup = "Codex/OpenAI"
+
+var modelByCatID = func() map[string]ModelOption {
+	m := make(map[string]ModelOption, len(modelCatalog))
+	for _, o := range modelCatalog {
+		m[o.ID] = o
+	}
+	return m
+}()
+
+// validModelForBackend reports whether a model id fits the backend. Empty
+// always passes (CLI default). Codex models are only valid when the codex
+// backend is selected and vice versa.
+func validModelForBackend(model, backend string) bool {
+	if model == "" {
+		return true
+	}
+	o, ok := modelByCatID[model]
+	if !ok {
+		return false
+	}
+	isCodex := o.Group == codexModelGroup
+	if backend == "codex" {
+		return isCodex
+	}
+	return !isCodex
 }
 
 var validModels = func() map[string]bool {
@@ -103,7 +142,9 @@ func defaultLLMSettings() LLMSettings {
 }
 
 func validateLLMSettings(s *LLMSettings) error {
-	if s.Backend != "claude" {
+	switch s.Backend {
+	case "claude", "codex":
+	default:
 		return fmt.Errorf("unsupported backend %q", s.Backend)
 	}
 	for name, m := range map[string]string{
@@ -111,7 +152,7 @@ func validateLLMSettings(s *LLMSettings) error {
 		"master_model":   s.MasterModel,
 		"subagent_model": s.SubagentModel,
 	} {
-		if !validAgentModel(m) {
+		if !validModelForBackend(m, s.Backend) {
 			return fmt.Errorf("invalid %s %q", name, m)
 		}
 	}
@@ -180,8 +221,11 @@ func (a *API) handleUpdateLLMSettings(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) handleGetLLMStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, LLMStatus{
-		Backends: []BackendStatus{a.claudeBackendStatus(r.Context())},
-		Models:   modelCatalog,
+		Backends: []BackendStatus{
+			a.claudeBackendStatus(r.Context()),
+			a.codexBackendStatus(r.Context()),
+		},
+		Models: modelCatalog,
 	})
 }
 
@@ -192,5 +236,26 @@ func (a *API) claudeBackendStatus(ctx context.Context) BackendStatus {
 	b.Path, _ = st["path"].(string)
 	b.Version, _ = st["version"].(string)
 	b.Error, _ = st["error"].(string)
+	return b
+}
+
+// codexBackendStatus detects the OpenAI Codex CLI (`codex --version`).
+func (a *API) codexBackendStatus(ctx context.Context) BackendStatus {
+	b := BackendStatus{ID: "codex", Name: "OpenAI Codex", Enabled: true}
+	path, err := exec.LookPath(a.codexBin)
+	if err != nil {
+		b.Error = "codex CLI not found"
+		return b
+	}
+	b.Path = path
+	vctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(vctx, path, "--version").Output()
+	if err != nil {
+		b.Error = err.Error()
+		return b
+	}
+	b.Available = true
+	b.Version = strings.TrimSpace(string(out))
 	return b
 }

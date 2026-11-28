@@ -19,7 +19,9 @@
 
 </div>
 
-ARTEX is an autonomous penetration testing platform that exposes [upstream ARTEX](https://github.com/BaaRai/ARTEX)'s pentest model as MCP tools Claude Code calls through your existing Claude subscription. Asset graph, exploration tracking, finding management, coverage recording, traffic capture, and report generation, exposed as 65 MCP tools. No separate LLM API key, no token budget, no agent loop of its own.
+ARTEX is an autonomous penetration testing platform that exposes [upstream ARTEX](https://github.com/BaaRai/ARTEX)'s pentest model as MCP tools a coding-agent CLI calls through your existing subscription. Asset graph, exploration tracking, finding management, coverage recording, traffic capture, and report generation, exposed as 65 MCP tools. No separate LLM API key, no token budget, no agent loop of its own.
+
+Two agent backends are supported out of the box: **Claude Code** (Claude subscription) and **OpenAI Codex** (ChatGPT subscription, `codex login` once beforehand) — see [docs/LLM_BACKENDS.md](docs/LLM_BACKENDS.md).
 
 You bring the brain. ARTEX brings the hands.
 

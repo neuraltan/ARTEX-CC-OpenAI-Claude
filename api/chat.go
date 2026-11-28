@@ -156,7 +156,7 @@ func (a *API) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.runner == nil || !a.runner.Available() {
-		writeError(w, http.StatusServiceUnavailable, "claude binary not found")
+		writeError(w, http.StatusServiceUnavailable, "no LLM backend binary available")
 		return
 	}
 	if !a.runner.Running(id) {

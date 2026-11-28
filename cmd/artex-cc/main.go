@@ -228,6 +228,7 @@ func cmdServe(args []string) {
 	pg := pgDSN(fs)
 	dataDir := fs.String("data", ".", "data directory for traffic, evidence, etc.")
 	claudeBin := fs.String("claude-bin", "", "path to the claude CLI binary (or ARTEX_CLAUDE_BIN env, default claude)")
+	codexBin := fs.String("codex-bin", "", "path to the codex CLI binary (or ARTEX_CODEX_BIN env, default codex)")
 	proxyAddr := fs.String("proxy", "", "start the recording proxy on ADDR (e.g., :8788)")
 	pluginDir := fs.String("plugin-dir", "", "plugin directory (or ARTEX_PLUGIN_DIR env, default ~/.artex/plugins)")
 	noPlugins := fs.Bool("no-plugins", false, "disable plugin loading")
@@ -242,6 +243,10 @@ func cmdServe(args []string) {
 
 	if *claudeBin == "" {
 		*claudeBin = os.Getenv("ARTEX_CLAUDE_BIN")
+	}
+
+	if *codexBin == "" {
+		*codexBin = os.Getenv("ARTEX_CODEX_BIN")
 	}
 
 	if *listen == "" {
@@ -411,6 +416,9 @@ func cmdServe(args []string) {
 		if *claudeBin != "" {
 			apiOpts = append(apiOpts, api.WithClaudeBin(*claudeBin))
 		}
+		if *codexBin != "" {
+			apiOpts = append(apiOpts, api.WithCodexBin(*codexBin))
+		}
 		tokenBytes := make([]byte, 32)
 		if _, err := rand.Read(tokenBytes); err != nil {
 			slog.Error("generating mcp token failed", "err", err)
@@ -424,6 +432,7 @@ func cmdServe(args []string) {
 		}
 		webIdentity = loadIdentitySigner(*dataDir)
 		runner = api.NewRunner(*claudeBin, mcpConfig, *dataDir, 0)
+		runner.SetCodexBin(*codexBin)
 		runner.SetIdentitySigner(webIdentity)
 		apiOpts = append(apiOpts, api.WithRunner(runner))
 		restAPI = api.New(s, t, engCfg.TaskID, engCfg.ExplorationID, apiOpts...)

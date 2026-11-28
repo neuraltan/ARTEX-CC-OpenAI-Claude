@@ -18,6 +18,7 @@ type API struct {
 	files     *FileStore
 	workspace string
 	claudeBin string
+	codexBin  string
 	hub       *Hub
 	changes   changeBatcher
 	logs      *LogBuffer
@@ -48,6 +49,10 @@ func WithClaudeBin(path string) Option {
 	return func(a *API) { a.claudeBin = path }
 }
 
+func WithCodexBin(path string) Option {
+	return func(a *API) { a.codexBin = path }
+}
+
 func New(store tools.Store, t *traffic.Traffic, taskID, explorationID int64, opts ...Option) *API {
 	a := &API{
 		store:         store,
@@ -55,6 +60,7 @@ func New(store tools.Store, t *traffic.Traffic, taskID, explorationID int64, opt
 		taskID:        taskID,
 		explorationID: explorationID,
 		claudeBin:     "claude",
+		codexBin:      codexBinFallback,
 		hub:           NewHub(),
 	}
 	for _, opt := range opts {
@@ -66,6 +72,9 @@ func New(store tools.Store, t *traffic.Traffic, taskID, explorationID int64, opt
 			a.runner.Bind(a.chat, a.hub)
 			if r, ok := a.runner.(*Runner); ok {
 				r.SetSettings(a.llmSettings)
+				if a.codexBin != "" {
+					r.SetCodexBin(a.codexBin)
+				}
 			}
 		}
 	}

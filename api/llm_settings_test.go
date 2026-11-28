@@ -56,14 +56,16 @@ func TestLLMSettingsPartialMerge(t *testing.T) {
 func TestLLMSettingsInvalid(t *testing.T) {
 	srv := newLLMTestServer(t)
 	for name, body := range map[string]string{
-		"backend":         `{"backend":"codex"}`,
-		"model":           `{"master_model":"gpt"}`,
-		"max_turns":       `{"max_turns":500}`,
-		"max_turns_low":   `{"max_turns":1}`,
-		"strategy":        `{"subagent_strategy":"random"}`,
-		"thinking":        `{"thinking":"extreme"}`,
-		"max_conversions": `{"max_conversations":17}`,
-		"json":            `{`,
+		"backend_claude_model": `{"backend":"codex","master_model":"opus"}`,
+		"codex_wrong_model":    `{"backend":"claude","master_model":"gpt-5.1-codex"}`,
+		"backend":              `{"backend":"opencode"}`,
+		"model":                `{"master_model":"gpt"}`,
+		"max_turns":            `{"max_turns":500}`,
+		"max_turns_low":        `{"max_turns":1}`,
+		"strategy":             `{"subagent_strategy":"random"}`,
+		"thinking":             `{"thinking":"extreme"}`,
+		"max_conversions":      `{"max_conversations":17}`,
+		"json":                 `{`,
 	} {
 		if code, _ := agentsDo(t, srv, "PUT", "/api/llm/settings", body); code != 400 {
 			t.Errorf("%s: code=%d", name, code)
@@ -77,6 +79,21 @@ func TestLLMSettingsInvalid(t *testing.T) {
 	}
 }
 
+func TestLLMSettingsCodexPersist(t *testing.T) {
+	srv := newLLMTestServer(t)
+	in := `{"backend":"codex","default_model":"gpt-5.1-codex-mini","master_model":"gpt-5.1-codex","subagent_model":"gpt-5.1-codex","subagent_strategy":"parallel","max_parallel_subagents":3,"max_turns":50,"max_conversations":2,"thinking":"low","global_system_prompt":""}`
+	code, body := agentsDo(t, srv, "PUT", "/api/llm/settings", in)
+	if code != 200 {
+		t.Fatalf("put: code=%d body=%s", code, body)
+	}
+	_, body = agentsDo(t, srv, "GET", "/api/llm/settings", "")
+	var s LLMSettings
+	json.Unmarshal(body, &s)
+	if s.Backend != "codex" || s.MasterModel != "gpt-5.1-codex" || s.SubagentModel != "gpt-5.1-codex" {
+		t.Fatalf("persisted: %+v (%s)", s, body)
+	}
+}
+
 func TestLLMStatus(t *testing.T) {
 	srv := newLLMTestServer(t)
 	code, body := agentsDo(t, srv, "GET", "/api/llm/status", "")
@@ -84,8 +101,14 @@ func TestLLMStatus(t *testing.T) {
 	if err := json.Unmarshal(body, &st); err != nil || code != 200 {
 		t.Fatalf("code=%d err=%v", code, err)
 	}
-	if len(st.Backends) != 1 || st.Backends[0].ID != "claude" || st.Backends[0].Available || !st.Backends[0].Enabled {
+	if len(st.Backends) != 2 {
 		t.Fatalf("backends = %+v", st.Backends)
+	}
+	if st.Backends[0].ID != "claude" || st.Backends[0].Available || !st.Backends[0].Enabled {
+		t.Fatalf("claude backend = %+v", st.Backends[0])
+	}
+	if st.Backends[1].ID != "codex" || !st.Backends[1].Enabled {
+		t.Fatalf("codex backend = %+v", st.Backends[1])
 	}
 	if len(st.Models) != len(modelCatalog) || st.Models[0].ID != "opus" {
 		t.Fatalf("models = %+v", st.Models)
